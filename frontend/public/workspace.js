@@ -497,13 +497,21 @@
   login=orgLogin;
   account=()=>modal('Akun organisasi','<p>'+safe(lab.user?.email)+'<br>'+safe(lab.user?.organization.name)+'</p><button onclick="document.querySelector(\'#modal\').close();go(\'pengaturan\')">Pengaturan akun</button> <button onclick="labLogout()">Keluar</button>');
   help=()=>modal('Alur BAYLab','<p>Simpan kandidat, isi penilaian dengan bukti, lalu bandingkan. Catat hasil lab termasuk kegagalan. Model kelarutan dan retensi memakai target serta dataset berbeda.</p>');
+  const supplyNav=[['stok-gudang','Stok Gudang','box'],['permintaan-bahan','Permintaan Bahan','file']];
   render=()=>{
+    const supply=window.baylabSupply;
+    supply.setSession(lab.user,lab.provider);
+    const oldSupply=navs.findIndex(n=>n[0]==='stok-gudang');
+    if(oldSupply>=0)navs.splice(oldSupply,supplyNav.length);
+    if(supply.enabled())navs.splice(navs.findIndex(n=>n[0]==='pengaturan'),0,...supplyNav);
     const app=document.querySelector('#app');
     if(lab.loading){app.innerHTML='<main class="card" style="margin:10vh auto;max-width:480px"><h2>BAYLab AI</h2><p>Memeriksa sesi organisasi…</p></main>';return;}
     if(!lab.user){app.innerHTML=orgLogin();return;}
-    const r=route()==='login'?'dashboard':route(),view=views[r]||dashboardView;
+    const r=route()==='login'?'dashboard':route(),supplyPage=supplyNav.some(n=>n[0]===r);
+    const view=supplyPage?()=>supply.view(r):views[r]||dashboardView;
     document.title='BAYLab AI · '+(navs.find(n=>n[0]===r)?.[1]||'Ruang kerja');
     app.innerHTML=shell((lab.provider==='supabase'&&!ready()?'<p class="note amber mb">Aktivasi workspace belum selesai. Administrator perlu menjalankan SQL pembaruan cloud agar formulasi, eksperimen, dan peringkat dapat digunakan.</p>':'')+(lab.error?'<p class="note amber mb" role="alert">'+safe(lab.error)+'</p>':'')+(lab.busy?'<p class="note mb" role="status">Memproses permintaan…</p>':'')+view());
+    if(supplyPage)supply.mount();
     if(r==='formulasi')fdRefresh();const profile=app.querySelector('.profile');if(profile)profile.innerHTML='<span class="avatar">'+safe(lab.user.name.slice(0,1))+'</span><span><strong>'+safe(lab.user.name)+'</strong><br><span class="tiny">'+safe(roles[lab.user.role])+' · '+safe(lab.user.organization.slug)+'</span></span>';
   };
   const style=document.createElement('style');style.textContent='.lab-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}.lab-value{font-size:30px}.lab-ingredient{display:grid;grid-template-columns:2fr 1.3fr 1fr auto;gap:8px;margin:10px 0}.lab-ingredient input,.lab-ingredient select{min-width:0;width:100%;padding:10px;border:1px solid var(--line);border-radius:8px}.lab-candidate,.lab-risk{flex-basis:100%;background:#fff7ec;border:1px solid #f4d9b0;border-radius:10px;padding:10px 14px;font-size:13px}.lab-risk ul{margin:6px 0 0;padding-left:18px}.lab-risk li{margin:3px 0}.lab-risk-none{flex-basis:100%;color:#0f6b3a}.lab-rank-row{padding:14px 0;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;flex-wrap:wrap}.lab-candidate label{flex:1;min-width:150px}.lab-criterion{border:1px solid var(--line);padding:16px;border-radius:12px;margin:14px 0}.lab-weights{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}.lab-rank-row .progress,.lab-rank-row p{flex-basis:100%}.lab-rank-row .progress{height:8px;background:#eeebff;border-radius:8px}.lab-rank-row .progress i{display:block;height:100%;background:#6849eb}.lab-scroll{overflow:auto}.lab-scroll table{width:100%;border-collapse:collapse}.lab-scroll th,.lab-scroll td{padding:12px;text-align:left;border-bottom:1px solid var(--line)}.lab-scatter{width:100%;max-width:640px;display:block;margin:20px auto}.lab-entry{padding:14px 0}.lab-hash{overflow-wrap:anywhere}.main .card form{min-width:0}.main textarea{max-width:100%}@media(max-width:800px){.lab-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.lab-weights{grid-template-columns:repeat(2,minmax(0,1fr))}.lab-ingredient{grid-template-columns:1fr 1fr}.lab-ingredient input[name=ingredient_percent]{width:100%}}';document.head.append(style);

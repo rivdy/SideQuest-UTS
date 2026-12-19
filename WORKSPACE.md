@@ -29,6 +29,16 @@ Dua pelatihan aktual dari 1.128 baris CSV: 928 train, 200 test, 584 kelompok tot
 
 Belum ada eksperimen LKPI nyata yang dimasukkan; pelatihan retensi akan diblokir sampai data memenuhi syarat. Lihat DATASET_REVIEW.md untuk batas sumber.
 
+## Stok Gudang dan Permintaan Bahan (Formulator lokal)
+
+- `GET /api/supply/catalog` membaca stok aktif di organisasi akun. `GET /api/supply/requests` membaca permintaan aktif milik akun itu sendiri, dari yang terbaru. Keduanya mengembalikan `{items, illustrative}`.
+- `POST /api/supply/requests` memerlukan sesi Formulator dan header `X-CSRF-Token`. Isi `type` (`distribution` atau `procurement`), `items`, `purpose`, `needed_by` (`YYYY-MM-DD`), `priority` (`normal` atau `high`), `destination`, dan bila perlu `note`. Hasil `201` adalah objek permintaan dengan status `submitted`.
+- Setiap item memakai angka `quantity` positif. Distribusi wajib memakai `material_id` yang ada pada katalog, dan akan ditolak dengan `409` bila jumlah melebihi stok saat diajukan. Pengadaan juga dapat memakai `material_id`, atau mengirim `name` serta `unit` tanpa ID untuk bahan baru. Satuan item berkatalog mengikuti katalog; sistem tidak mengonversi satuan.
+- Pengajuan tidak memesan atau mengurangi stok. Formulator hanya membaca status yang tersimpan. Belum ada API untuk menambah stok, menyetujui permintaan, mencatat pengiriman, atau mengonfirmasi penerimaan.
+- Pratinjau lokal: jalankan backend dengan `BAYLAB_SUPPLY_DEMO=1`. Katalog dan satu permintaan bawaan fiktif menggantikan data nyata di kedua daftar (`illustrative: true`, tampilkan **Data contoh ilustratif**). Perubahan dari pratinjau disimpan dengan jenis `supply_request_demo`, terpisah dari `supply_request`. Data contoh tidak digunakan dalam pelatihan. Tanpa nilai ini, katalog hanya membaca `supply_stock` milik organisasi dan kosong bila belum ada data inventaris yang sah.
+
+Tes integrasi: dari direktori `backend`, jalankan `python -m pytest tests/test_supply.py` di lingkungan Python proyek.
+
 ## Pemeriksaan
 
 - `.venv/Scripts/python.exe -m pytest backend/tests -q`: 62 tes backend lulus.

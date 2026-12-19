@@ -14,11 +14,13 @@ from app.rag.api import router as rag_router
 from app.workspace import auth
 from app.workspace.api import router as workspace_router
 from app.workspace.ml import router as model_router
+from app.workspace.supply import router as supply_router
 
 app = FastAPI(title="BAYLab AI API", version="0.2.0")
 for router in (
     auth.router,
     workspace_router,
+    supply_router,
     model_router,
     rag_router,
     chemistry_router,
