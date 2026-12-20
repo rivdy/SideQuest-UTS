@@ -1,11 +1,39 @@
 ﻿/* Server-backed organization workspace. No credentials or lab records in localStorage. */
 (() => {
-  const lab={provider:'local',capabilities:null,user:null,csrf:'',loading:true,busy:false,error:'',forms:[],trials:[],runs:[],overview:{},users:[],selected:new Set(),rank:null,rankError:'',rankRisk:{},weights:{oxidation:25,solubility:25,compatibility:20,temperature:20,aroma:10},rankProtocol:'',assessId:'',target:'solubility',protocol:'',modelStatus:null,runId:''};
+  const lab={provider:'local',capabilities:null,user:null,csrf:'',busy:false,error:'',forms:[],trials:[],runs:[],overview:{},users:[],selected:new Set(),rank:null,rankError:'',rankRisk:{},weights:{oxidation:25,solubility:25,compatibility:20,temperature:20,aroma:10},rankProtocol:'',assessId:'',target:'solubility',protocol:'',modelStatus:null,runId:''};
   const safe=v=>esc(String(v??''));
   const keys=['oxidation','solubility','compatibility','temperature','aroma'];
   const labels={oxidation:'Ketahanan oksidasi',solubility:'Kelarutan',compatibility:'Kompatibilitas',temperature:'Stabilitas suhu',aroma:'Kesesuaian aroma'};
-  const roles={admin:'Administrator',formulator:'Formulator',viewer:'Pembaca'};
+  const roles={admin:'Administrator',formulator:'Formulator',warehouse:'Gudang',viewer:'Pembaca'};
   const ready=()=>lab.provider!=='supabase'||lab.capabilities?.workspace_ready===true;
+  let loginAttempt=0;
+  async function loadSession(){
+    const attempt=loginAttempt;
+    try {
+      const config=await api('auth/config');
+      if(attempt!==loginAttempt)return;
+      lab.provider=config.provider;
+      const result=await api('auth/session');
+      if(attempt!==loginAttempt)return;
+      lab.provider=result.provider||lab.provider;
+      lab.user=result.user;
+      lab.csrf=result.csrf_token;
+    } catch(e) {
+      if(attempt===loginAttempt&&!e.message.includes('Silakan masuk')){
+        lab.error=e.message;
+        const feedback=document.querySelector('#org-login-error');
+        if(feedback){feedback.textContent=lab.error;feedback.hidden=false;}
+      }
+      return;
+    }
+    render();
+    void refreshAfterLogin();
+  }
+  async function refreshAfterLogin(){
+    if(lab.user?.role==='warehouse')return;
+    try{await refresh();}catch(e){lab.error=e.message;}
+    render();
+  }
   const writer=()=>ready()&&lab.user&&lab.user.role!=='viewer';
   const number=v=>Number.isFinite(Number(v))?Number(v).toLocaleString('id-ID',{maximumFractionDigits:3}):'—';
   const input=(name,label,type='text',extra='')=>'<label class="field">'+safe(label)+'<input name="'+name+'" type="'+type+'" '+extra+'></label>';
@@ -67,7 +95,7 @@
     try{await action();}catch(e){lab.error=e.message;}finally{lab.busy=false;render();}
   }
   const button=(text,action,primary=false)=>'<button type="button" '+(lab.busy?'disabled':'')+' class="'+(primary?'primary':'')+'" onclick="'+action+'">'+text+'</button>';
-  function orgLogin(){return '<main class="login"><section class="login-intro">'+logo+'<div class="login-copy"><h1>Riset formulasi, dalam ruang kerja tim Anda.</h1><p>Catat bukti, bandingkan kandidat, dan evaluasi model dari data yang dapat ditelusuri.</p></div><footer>BAYLab AI · R&D disinfektan beraroma</footer></section><section class="login-panel"><form id="org-login" class="card login-box" onsubmit="event.preventDefault();labLogin(this)"><h2>Masuk organisasi</h2><p class="tiny muted">Akun dibuat oleh administrator. Peran akses ditentukan di server.</p>'+input('organization','Kode organisasi','text','value="lkpi" required maxlength="40" autocomplete="organization"')+input('email','Email akun','email','required maxlength="180" autocomplete="username"')+input('password','Kata sandi','password','required maxlength="128" autocomplete="current-password"')+(lab.error?'<p class="note amber" role="alert">'+safe(lab.error)+'</p>':'')+'<button class="primary wide" '+(lab.busy?'disabled':'')+'>'+(lab.busy?'Memeriksa akun…':'Masuk')+'</button><p class="tiny muted mt">'+(lab.provider==='supabase'?'Gunakan akun Supabase yang sudah ditambahkan sebagai anggota organisasi oleh administrator. Akun lokal tidak otomatis berlaku di sini.':'Untuk akun pertama, administrator lokal menggunakan berkas kredensial hasil bootstrap. Tidak ada password bawaan publik.')+'</p></form></section></main>';}
+  function orgLogin(){return '<main class="login"><section class="login-intro">'+logo+'<div class="login-copy"><h1>Riset formulasi, dalam ruang kerja tim Anda.</h1><p>Catat bukti, bandingkan kandidat, dan evaluasi model dari data yang dapat ditelusuri.</p></div><footer>BAYLab AI · R&D disinfektan beraroma</footer></section><section class="login-panel"><form id="org-login" class="card login-box" method="post" action="/api/auth/login"><h2>Masuk organisasi</h2><p class="tiny muted">Akun dibuat oleh administrator. Peran akses ditentukan di server.</p>'+input('organization','Kode organisasi','text','value="lkpi" required maxlength="40" autocomplete="organization"')+input('email','Email akun','email','required maxlength="180" autocomplete="username"')+input('password','Kata sandi','password','required maxlength="128" autocomplete="current-password"')+ '<p id="org-login-error" class="note amber" role="alert" '+(lab.error?'':'hidden')+'>'+safe(lab.error)+'</p>' +'<button type="submit" class="primary wide" '+(lab.busy?'disabled':'')+'>'+(lab.busy?'Memeriksa akun…':'Masuk')+'</button><p class="tiny muted mt">'+(lab.provider==='supabase'?'Gunakan akun Supabase yang sudah ditambahkan sebagai anggota organisasi oleh administrator. Akun lokal tidak otomatis berlaku di sini.':'Untuk akun pertama, administrator lokal menggunakan berkas kredensial hasil bootstrap. Tidak ada password bawaan publik.')+'</p></form></section></main>';}
   // The formulator works through these steps alone; QC reviews only the final printed result.
   const WORKFLOW=[['formulasi','Tentukan persentase','Susun komposisi tiap bahan, total 100% massa.'],['cek','Cek kecocokan bahan','Lihat % tiap bahan dan gugus yang perlu diawasi.'],['cek','Campur semua','Urutan pencampuran dan gram timbang per batch.'],['input','Uji dan catat','Masukkan hasil uji stabilitas, termasuk yang gagal.'],['evaluasi','Pilih yang paling stabil','Bandingkan retensi H₂O₂ antar formula.'],['laporan','Serahkan ke QC','Cetak laporan akhir untuk diperiksa QC.']];
   function workflowHTML(){return '<section class="card mt lab-flow"><h2>Alur kerja formulator</h2><p class="tiny muted">Formulator menjalankan langkah 1–5 sendiri. QC memeriksa hasil akhir setelah sampel selesai dibuat di lab.</p><ol>'+WORKFLOW.map(([to,t,d])=>'<li><a href="#'+to+'"><strong>'+t+'</strong><span>'+d+'</span></a></li>').join('')+'</ol></section>';}
@@ -312,10 +340,42 @@
     (run?'<section id="lab-model-result" class="card mt"><div class="row between"><h2>'+safe(run.algorithm)+' · hasil evaluasi</h2>'+badge('Belum validasi eksternal','amber')+'</div><label class="field">Riwayat pelatihan<select onchange="labChooseRun(this.value)">'+runs.map(r=>'<option value="'+r.id+'" '+(r.id===run.id?'selected':'')+'>'+safe(r.algorithm)+' · '+safe(new Date(r.created*1000).toLocaleString('id-ID'))+'</option>').join('')+'</select></label><div class="lab-stats">'+[['MAE',run.metrics.mae],['RMSE',run.metrics.rmse],['R²',run.metrics.r2],['MAE baseline',run.metrics.baseline_mae]].map(([n,v])=>'<div><p class="tiny muted">'+n+'</p><strong>'+((v===null)?'Tidak terdefinisi':number(v))+'</strong></div>').join('')+'</div>'+scatter(run)+'<p class="tiny">Latih '+run.train_rows+' baris / '+run.train_groups+' kelompok; uji '+run.test_rows+' baris / '+run.test_groups+' kelompok. Irisan kelompok: '+run.group_overlap+'.</p><p class="tiny">Pemisahan: '+safe(run.grouping)+'.<br>'+safe(run.scope)+'</p><details><summary>Asal data dan reproduksibilitas</summary><p class="tiny">'+safe(run.provenance)+'<br>'+safe(run.warning)+'<br>Versi '+safe(run.library_version)+' · seed '+run.seed+'<br>Hash dataset: <code class="lab-hash">'+safe(run.dataset_sha256)+'</code></p></details></section>':'<section class="card mt"><h2>Belum ada model untuk target ini</h2><p>Grafik dan metrik baru muncul setelah pelatihan selesai. Tidak ada nilai akurasi contoh.</p></section>');
   }
   function libraryView(){return labHead('Library bahan organisasi','Daftar ini berasal dari komposisi kandidat yang disimpan.')+'<section class="card">'+(lab.forms.length?lab.forms.map(f=>'<details class="lab-entry"><summary>'+safe(f.name)+'</summary><ul>'+f.ingredients.map(i=>'<li>'+safe(i.name)+' · '+safe(i.role)+' · '+number(i.percent)+'% massa</li>').join('')+'</ul></details>').join(''):'<p>Belum ada komposisi tersimpan.</p>')+'</section>';}
-  function settingsView(){if(lab.provider==='supabase')return cloudSettings();return labHead('Akun dan akses','Akses mengikuti keanggotaan organisasi. Pengelolaan sesi dan kata sandi mengikuti penyedia login.')+'<section class="card"><h2>Akun Anda</h2><p>'+safe(lab.user.name)+' · '+safe(lab.user.email)+'<br>'+safe(lab.user.organization.name)+' · '+safe(roles[lab.user.role])+'</p><form onsubmit="event.preventDefault();labPassword(this)">'+input('old_password','Kata sandi saat ini','password','required maxlength="128" autocomplete="current-password"')+input('new_password','Kata sandi baru (minimal 12 karakter)','password','required minlength="12" maxlength="128" autocomplete="new-password"')+'<button>Ganti kata sandi dan keluar</button></form></section>'+(lab.user.role==='admin'?'<section class="card mt"><h2>Anggota organisasi</h2>'+lab.users.map(u=>'<p>'+safe(u.name)+' · '+safe(u.email)+' · '+safe(roles[u.role])+'</p>').join('')+'<hr><h3>Buat akun anggota</h3><form onsubmit="event.preventDefault();labCreateUser(this)">'+input('name','Nama','text','required minlength="2" maxlength="120"')+input('email','Email akun','email','required maxlength="180"')+input('password','Kata sandi awal (minimal 12 karakter)','password','required minlength="12" maxlength="128" autocomplete="new-password"')+'<label class="field">Peran<select name="role"><option value="formulator">Formulator</option><option value="viewer">Pembaca</option><option value="admin">Administrator</option></select></label><button class="primary">Buat akun</button></form><p class="tiny muted">Email berfungsi sebagai identitas masuk. Sistem belum mengirim email atau memverifikasi kepemilikan alamat.</p></section>':'');}
+  function settingsView(){if(lab.provider==='supabase')return cloudSettings();return labHead('Akun dan akses','Akses mengikuti keanggotaan organisasi. Pengelolaan sesi dan kata sandi mengikuti penyedia login.')+'<section class="card"><h2>Akun Anda</h2><p>'+safe(lab.user.name)+' · '+safe(lab.user.email)+'<br>'+safe(lab.user.organization.name)+' · '+safe(roles[lab.user.role])+'</p><form onsubmit="event.preventDefault();labPassword(this)">'+input('old_password','Kata sandi saat ini','password','required maxlength="128" autocomplete="current-password"')+input('new_password','Kata sandi baru (minimal 12 karakter)','password','required minlength="12" maxlength="128" autocomplete="new-password"')+'<button>Ganti kata sandi dan keluar</button></form></section>'+(lab.user.role==='admin'?'<section class="card mt"><h2>Anggota organisasi</h2>'+lab.users.map(u=>'<p>'+safe(u.name)+' · '+safe(u.email)+' · '+safe(roles[u.role])+'</p>').join('')+'<hr><h3>Buat akun anggota</h3><form onsubmit="event.preventDefault();labCreateUser(this)">'+input('name','Nama','text','required minlength="2" maxlength="120"')+input('email','Email akun','email','required maxlength="180"')+input('password','Kata sandi awal (minimal 12 karakter)','password','required minlength="12" maxlength="128" autocomplete="new-password"')+'<label class="field">Peran<select name="role"><option value="formulator">Formulator</option><option value="warehouse">Gudang</option><option value="viewer">Pembaca</option><option value="admin">Administrator</option></select></label><button class="primary">Buat akun</button></form><p class="tiny muted">Email berfungsi sebagai identitas masuk. Sistem belum mengirim email atau memverifikasi kepemilikan alamat.</p></section>':'');}
   window.labIngredientRow=ingredientRow;
   function cloudSettings(){return labHead('Akun Supabase','Keanggotaan organisasi diperiksa di server.')+'<section class="card"><h2>Akun Anda</h2><p>'+safe(lab.user.name)+' ? '+safe(lab.user.email)+'<br>'+safe(lab.user.organization.name)+' ? '+safe(roles[lab.user.role])+'</p><form onsubmit="event.preventDefault();labPassword(this)">'+input('old_password','Kata sandi saat ini','password','required maxlength="128" autocomplete="current-password"')+input('new_password','Kata sandi baru','password','required minlength="12" maxlength="128" autocomplete="new-password"')+'<button>Ganti kata sandi dan keluar</button></form></section><section class="card mt"><h2>Anggota organisasi</h2><p>Administrator mengelola akun melalui Supabase Authentication dan keanggotaan melalui SQL setup. Penambahan anggota dari aplikasi belum diaktifkan.</p>'+lab.users.map(u=>'<p>'+safe(u.name)+' ? '+safe(roles[u.role])+'</p>').join('')+'</section>';}
-  window.labLogin=async form=>{const d=Object.fromEntries(new FormData(form));await work(async()=>{const result=await api('auth/login',d);lab.provider=result.provider||lab.provider;lab.user=result.user;lab.csrf=result.csrf_token;await refresh();go('dashboard');});};
+  async function submitLogin(event){
+    event.preventDefault();
+    if(lab.busy)return;
+    const form=event.currentTarget;
+    const data=Object.fromEntries(new FormData(form));
+    const button=form.querySelector('button[type="submit"]');
+    const feedback=form.querySelector('#org-login-error');
+    loginAttempt++;
+    lab.busy=true;
+    lab.error='';
+    feedback.hidden=true;
+    button.disabled=true;
+    button.textContent='Memeriksa akun…';
+    try {
+      const result=await api('auth/login',data);
+      lab.provider=result.provider||lab.provider;
+      lab.user=result.user;
+      lab.csrf=result.csrf_token;
+    } catch(e) {
+      lab.error=e.message;
+      feedback.textContent=lab.error;
+      feedback.hidden=false;
+      form.elements.password.value='';
+      form.elements.password.focus();
+      return;
+    } finally {
+      lab.busy=false;
+      button.disabled=false;
+      button.textContent='Masuk';
+    }
+    go(lab.user.role==='warehouse'?'gudang-dashboard':'dashboard');
+    void refreshAfterLogin();
+  }
   window.labLogout=()=>work(async()=>{await api('auth/logout',{});location.hash='login';location.reload();});
   window.labPassword=form=>{const d=Object.fromEntries(new FormData(form));work(async()=>{await api('auth/password',d);location.hash='login';location.reload();});};
   window.labCreateUser=form=>{const d={...Object.fromEntries(new FormData(form)),organization:lab.user.organization.slug};work(async()=>{await api('auth/users',d);await refresh();});};
@@ -495,26 +555,38 @@
   views.dashboard=dashboardView;views.formulasi=formulationView;views.rekomendasi=comparisonView;views.aroma=comparisonView;views.evaluasi=trialsView;views.input=experimentView;views.model=modelView;views.library=libraryView;views.pengaturan=settingsView;
   views.literatur=()=>labHead('Literatur dan bukti','Telusuri catatan literatur serta dokumen organisasi.')+'<section class="card"><p>Gunakan Chat RAG untuk menelusuri sumber; sumber kimia draft tersedia bersama hasil screening struktur.</p>'+button('Buka RAG',"go('chat')",true)+' '+button('Buka screening',"go('screening')")+'</section>';
   login=orgLogin;
-  account=()=>modal('Akun organisasi','<p>'+safe(lab.user?.email)+'<br>'+safe(lab.user?.organization.name)+'</p><button onclick="document.querySelector(\'#modal\').close();go(\'pengaturan\')">Pengaturan akun</button> <button onclick="labLogout()">Keluar</button>');
+  account=()=>modal('Akun organisasi','<p>'+safe(lab.user?.name)+' · '+safe(roles[lab.user?.role])+'<br>'+safe(lab.user?.email)+'<br>'+safe(lab.user?.organization.name)+'</p><button onclick="document.querySelector(\'#modal\').close();go(\'pengaturan\')">Pengaturan akun</button> <button onclick="labLogout()">Keluar</button>');
   help=()=>modal('Alur BAYLab','<p>Simpan kandidat, isi penilaian dengan bukti, lalu bandingkan. Catat hasil lab termasuk kegagalan. Model kelarutan dan retensi memakai target serta dataset berbeda.</p>');
   const supplyNav=[['stok-gudang','Stok Gudang','box'],['permintaan-bahan','Permintaan Bahan','file']];
+  const warehouseNav=[['gudang-dashboard','Dashboard Gudang','home'],['gudang-inventaris','Inventaris Bahan','box'],['gudang-permintaan','Permintaan Masuk','file'],['gudang-penerimaan','Penerimaan Barang','flask'],['gudang-pembelian','Pembelian (PO)','file'],['gudang-pemasok','Pemasok','settings']];
   render=()=>{
+    window.labProvider=lab.provider;
     const supply=window.baylabSupply;
+    const warehouse=window.baylabWarehouse;
     supply.setSession(lab.user,lab.provider);
+    warehouse.setSession(lab.user,lab.provider);
     const oldSupply=navs.findIndex(n=>n[0]==='stok-gudang');
+    const oldWarehouse=navs.findIndex(n=>n[0]==='gudang-dashboard');
     if(oldSupply>=0)navs.splice(oldSupply,supplyNav.length);
+    if(oldWarehouse>=0)navs.splice(oldWarehouse,warehouseNav.length);
     if(supply.enabled())navs.splice(navs.findIndex(n=>n[0]==='pengaturan'),0,...supplyNav);
+    if(warehouse.enabled())navs.splice(navs.findIndex(n=>n[0]==='pengaturan'),0,...warehouseNav);
     const app=document.querySelector('#app');
-    if(lab.loading){app.innerHTML='<main class="card" style="margin:10vh auto;max-width:480px"><h2>BAYLab AI</h2><p>Memeriksa sesi organisasi…</p></main>';return;}
-    if(!lab.user){app.innerHTML=orgLogin();return;}
-    const r=route()==='login'?'dashboard':route(),supplyPage=supplyNav.some(n=>n[0]===r);
-    const view=supplyPage?()=>supply.view(r):views[r]||dashboardView;
+    if(!lab.user){
+      app.innerHTML=orgLogin();
+      app.querySelector('#org-login').addEventListener('submit',submitLogin);
+      return;
+    }
+    const r=route()==='login'?(lab.user.role==='warehouse'?'gudang-dashboard':'dashboard'):route(),supplyPage=supplyNav.some(n=>n[0]===r),warehousePage=warehouseNav.some(n=>n[0]===r);
+    const view=warehousePage?()=>warehouse.view(r):supplyPage?()=>supply.view(r):views[r]||dashboardView;
     document.title='BAYLab AI · '+(navs.find(n=>n[0]===r)?.[1]||'Ruang kerja');
     app.innerHTML=shell((lab.provider==='supabase'&&!ready()?'<p class="note amber mb">Aktivasi workspace belum selesai. Administrator perlu menjalankan SQL pembaruan cloud agar formulasi, eksperimen, dan peringkat dapat digunakan.</p>':'')+(lab.error?'<p class="note amber mb" role="alert">'+safe(lab.error)+'</p>':'')+(lab.busy?'<p class="note mb" role="status">Memproses permintaan…</p>':'')+view());
     if(supplyPage)supply.mount();
+    if(warehousePage)warehouse.mount();
     if(r==='formulasi')fdRefresh();const profile=app.querySelector('.profile');if(profile)profile.innerHTML='<span class="avatar">'+safe(lab.user.name.slice(0,1))+'</span><span><strong>'+safe(lab.user.name)+'</strong><br><span class="tiny">'+safe(roles[lab.user.role])+' · '+safe(lab.user.organization.slug)+'</span></span>';
   };
   const style=document.createElement('style');style.textContent='.lab-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}.lab-value{font-size:30px}.lab-ingredient{display:grid;grid-template-columns:2fr 1.3fr 1fr auto;gap:8px;margin:10px 0}.lab-ingredient input,.lab-ingredient select{min-width:0;width:100%;padding:10px;border:1px solid var(--line);border-radius:8px}.lab-candidate,.lab-risk{flex-basis:100%;background:#fff7ec;border:1px solid #f4d9b0;border-radius:10px;padding:10px 14px;font-size:13px}.lab-risk ul{margin:6px 0 0;padding-left:18px}.lab-risk li{margin:3px 0}.lab-risk-none{flex-basis:100%;color:#0f6b3a}.lab-rank-row{padding:14px 0;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;flex-wrap:wrap}.lab-candidate label{flex:1;min-width:150px}.lab-criterion{border:1px solid var(--line);padding:16px;border-radius:12px;margin:14px 0}.lab-weights{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}.lab-rank-row .progress,.lab-rank-row p{flex-basis:100%}.lab-rank-row .progress{height:8px;background:#eeebff;border-radius:8px}.lab-rank-row .progress i{display:block;height:100%;background:#6849eb}.lab-scroll{overflow:auto}.lab-scroll table{width:100%;border-collapse:collapse}.lab-scroll th,.lab-scroll td{padding:12px;text-align:left;border-bottom:1px solid var(--line)}.lab-scatter{width:100%;max-width:640px;display:block;margin:20px auto}.lab-entry{padding:14px 0}.lab-hash{overflow-wrap:anywhere}.main .card form{min-width:0}.main textarea{max-width:100%}@media(max-width:800px){.lab-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.lab-weights{grid-template-columns:repeat(2,minmax(0,1fr))}.lab-ingredient{grid-template-columns:1fr 1fr}.lab-ingredient input[name=ingredient_percent]{width:100%}}';document.head.append(style);
+  // Show the login form immediately; a slow session lookup must not block sign-in UI.
   render();
-  (async()=>{try{const config=await api('auth/config');lab.provider=config.provider;const result=await api('auth/session');lab.provider=result.provider||lab.provider;lab.user=result.user;lab.csrf=result.csrf_token;await refresh();}catch(e){if(lab.user||!e.message.includes('Silakan masuk'))lab.error=e.message;}finally{lab.loading=false;render();}})();
+  void loadSession();
 })();

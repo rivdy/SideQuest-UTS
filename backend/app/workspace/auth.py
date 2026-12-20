@@ -36,7 +36,7 @@ class Login(StrictModel):
 
 class CreateUser(Login):
     name: str = Field(min_length=2, max_length=120)
-    role: Literal["admin", "formulator", "viewer"] = "formulator"
+    role: Literal["admin", "formulator", "warehouse", "viewer"] = "formulator"
     password: str = Field(min_length=12, max_length=128)
 
 

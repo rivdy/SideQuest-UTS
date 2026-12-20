@@ -15,7 +15,7 @@ create table if not exists public.baylab_memberships (
   organization_slug text not null references public.baylab_organizations(slug),
   user_id uuid not null references auth.users(id) on delete cascade,
   display_name text not null check (length(display_name) between 2 and 120),
-  role text not null check (role in ('admin','formulator','viewer')),
+  role text not null check (role in ('admin','formulator','warehouse','viewer')),
   active boolean not null default true,
   primary key (organization_slug, user_id)
 );

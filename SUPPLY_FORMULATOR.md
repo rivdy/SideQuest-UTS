@@ -4,7 +4,7 @@ Tahap ini mengikuti BPMN dan gambar UI **13 Stok Gudang** serta **14 Permintaan 
 
 - **Stok Gudang:** cari nama, CAS, atau kode; filter kategori atau status; buka detail batch serta indikator CoA. Tombol **Minta** menyiapkan distribusi, sedangkan **Ajukan beli** menyiapkan pengadaan untuk bahan habis. Stok di bawah minimum masih dapat diminta selama jumlahnya mencukupi.
 - **Permintaan Bahan:** satu pengajuan bisa berisi beberapa bahan. Untuk bahan yang belum ada dalam inventaris, pilih **Pengadaan (beli)**, lalu **Tambah bahan belum terdaftar**, dan isi nama, jumlah, serta satuan. Pengajuan tidak menambah inventaris atau mengubah jumlah stok. Riwayat **Permintaan saya** hanya menampilkan pengajuan pengguna yang sedang masuk.
-- Pengajuan baru tersimpan di server dengan status **Diajukan**. Sistem belum menyediakan antrean, persetujuan, PO, perubahan stok, atau konfirmasi pengiriman untuk role Gudang. Indikator status berikutnya hanya menampilkan status yang telah tercatat; halaman Formulator tidak mengubahnya.
+- Pengajuan baru tersimpan di server dengan status **Diajukan**. Tahap berikutnya menambahkan antrean, persetujuan, PO, perubahan stok, dan penerimaan barang untuk role Gudang. Indikator status berikutnya hanya menampilkan status yang telah tercatat; halaman Formulator tidak mengubahnya.
 
 ## Coba dengan data contoh
 

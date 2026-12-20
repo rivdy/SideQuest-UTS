@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.main import app
 from app.workspace.db import Record, User, database
-from app.workspace.supply import DEMO_REQUEST_KIND, REQUEST_KIND, STOCK_KIND
+from app.workspace.supply import DEMO_REQUEST_KIND, MOVEMENT_KIND, PURCHASE_ORDER_KIND, REQUEST_KIND, STOCK_KIND, SUPPLIER_KIND
 
 CATALOG = "/api/supply/catalog"
 REQUESTS = "/api/supply/requests"
@@ -195,3 +195,68 @@ def test_demo_namespace_isolated_from_real_data_and_other_owners(monkeypatch):
     assert requests["illustrative"] is False
     assert [item["id"] for item in requests["items"]] == [real_request]
     assert c.post(REQUESTS, json=preview_body).status_code == 422
+
+
+def test_warehouse_role_org_scope_and_inventory_adjustments():
+    c, owner = session(role="warehouse", email="warehouse@example.test")
+    formulator, _ = session(role="formulator", email="formulator@example.test")
+    other, other_owner = session(org="other", role="warehouse", email="warehouse@example.test")
+    material = stock(owner)
+    foreign = stock(other_owner, "other")
+    assert c.get("/api/supply/warehouse/dashboard").status_code == 200
+    assert formulator.get("/api/supply/warehouse/dashboard").status_code == 403
+    assert c.put(f"/api/supply/warehouse/inventory/{foreign}", json={"code":"X","name":"X","category":"X","location":"X","unit":"kg"}).status_code == 404
+    response = c.post(f"/api/supply/warehouse/inventory/{material}/adjustments", json={"direction":"outbound","quantity":2,"note":"Pemakaian"})
+    assert response.status_code == 201, response.text
+    with database() as db:
+        assert db.get(Record, material).data["stock"] == 6.5
+    assert c.post(f"/api/supply/warehouse/inventory/{material}/adjustments", json={"direction":"outbound","quantity":99,"note":"Lebih"}).status_code == 409
+    assert other.get("/api/supply/warehouse/dashboard").json()["inventory"][0]["id"] == foreign
+
+
+def test_request_approve_prepare_ship_exactly_once():
+    warehouse, owner = session(role="warehouse", email="warehouse@example.test")
+    material = stock(owner)
+    form, _ = session(role="formulator", email="formulator@example.test")
+    request = form.post(REQUESTS, json=payload({"material_id":material,"quantity":2})).json()
+    base = "/api/supply/warehouse/requests/" + request["id"]
+    assert warehouse.patch(base+"/decision", json={"decision":"approve"}).status_code == 200
+    assert warehouse.patch(base+"/decision", json={"decision":"approve"}).status_code == 409
+    assert warehouse.post(base+"/prepare").status_code == 200
+    assert warehouse.post(base+"/prepare").status_code == 409
+    partial_ship = {"items":[{"material_id":material,"quantity":1}]}
+    assert warehouse.post(base+"/ship", json=partial_ship).status_code == 422
+    ship = {"items":[{"material_id":material,"quantity":2}]}
+    assert warehouse.post(base+"/ship", json=ship).status_code == 200
+    assert warehouse.post(base+"/ship", json=ship).status_code == 409
+    with database() as db:
+        assert db.get(Record, material).data["stock"] == 6.5
+        movements = db.scalars(select(Record).where(Record.kind == MOVEMENT_KIND, Record.org_id == "lkpi")).all()
+        assert len(movements) == 1
+
+
+def test_purchase_order_gates_schema_ids_and_quarantines_missing_coa():
+    warehouse, owner = session(role="warehouse", email="warehouse@example.test")
+    material = stock(owner)
+    base = "/api/supply/warehouse"
+    inactive = warehouse.post(base+"/suppliers", json={"name":"Vendor","materials":["Bahan Uji"],"active":False,"documents_complete":True}).json()
+    po_body = {"supplier_id":inactive["id"],"items":[{"name":"Bahan Uji","material_id":material,"quantity":3,"unit":"kg"}],"expected_date":"2028-05-01"}
+    assert warehouse.post(base+"/purchase-orders", json=po_body).status_code == 409
+    supplier = warehouse.post(base+"/suppliers", json={"name":"Vendor 2","materials":["Bahan Uji"],"active":True,"documents_complete":True}).json()
+    po_body["supplier_id"] = supplier["id"]
+    po = warehouse.post(base+"/purchase-orders", json=po_body)
+    assert po.status_code == 201, po.text
+    po = po.json()
+    assert po["items"][0]["id"]
+    assert warehouse.post(base+"/purchase-orders", json=po_body | {"unknown":"value"}).status_code == 422
+    receipt = {"reference":"GRN-1","received_at":"2028-05-01","receiver":"Gudang","checks":{"package_ok":True,"label_ok":True,"quantity_ok":True},"items":[{"purchase_item_id":po["items"][0]["id"],"received_quantity":3,"batch_number":"B-2","expiry":"2029-01-01","coa":False}]}
+    partial_receipt = receipt | {"items":[receipt["items"][0] | {"received_quantity":2}]}
+    assert warehouse.post(f"{base}/receipts/{po['id']}", json=partial_receipt).status_code == 422
+    got = warehouse.post(f"{base}/receipts/{po['id']}", json=receipt)
+    assert got.status_code == 201, got.text
+    assert got.json()["items"][0]["quarantined"] is True
+    assert warehouse.post(f"{base}/receipts/{po['id']}", json=receipt).status_code == 409
+    with database() as db:
+        stored = db.get(Record, material).data
+        assert stored["stock"] == 8.5
+        assert stored["batches"][-1]["quarantined"] is True
