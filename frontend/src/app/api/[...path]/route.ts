@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { action, capabilities, records, WorkspaceError } from "@/lib/supabase/workspace";
+import { action, capabilities, createExperiment, records, WorkspaceError } from "@/lib/supabase/workspace";
 import { LAB_REPORT_FIELDS, LAB_REPORT_MAX_BYTES, saveLabReport } from "@/lib/supabase/labReports";
 
 export const runtime = "nodejs";
@@ -127,13 +127,14 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
     const archiveMatch = path.match(/^workspace\/experiments\/([a-f0-9-]{36})$/i);
     const operations: Record<string, { name: string; fields: string[]; status: number }> = {
       "workspace/formulations": { name: "create_formulation", fields: ["name","aroma_profile","ingredients","notes","data_origin"], status: 201 },
-      "workspace/experiments": { name: "create_experiment", fields: ["formulation_id","batch_id","protocol","source_ref","measured_on","initial_h2o2","final_h2o2","ph","temperature_c","duration_days","homogeneous","aroma_intensity","notes","data_origin","confirmed_actual"], status: 201 },
+      "workspace/experiments": { name: "create_experiment", fields: ["formulation_id","batch_id","protocol","source_ref","measured_on","initial_h2o2","final_h2o2","ph","temperature_c","duration_days","homogeneous","aroma_intensity","organoleptic","notes","data_origin","confirmed_actual"], status: 201 },
       "workspace/rank": { name: "rank", fields: ["formulation_ids","weights","comparison_protocol"], status: 200 },
     };
     if (request.method === "POST" && operations[path]) {
       const operation = operations[path];
       if (operation.name !== "rank" && !["admin","formulator"].includes(profile.role)) throw new ApiError(403, "Akun pembaca tidak dapat mengubah data.");
       const body = await readBody(request, operation.fields);
+      if (operation.name === "create_experiment") return response(await createExperiment(client, slug, body), operation.status);
       return response(await action(client, slug, operation.name, body), operation.status);
     }
     if (request.method === "PUT" && assessmentMatch) {

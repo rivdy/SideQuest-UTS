@@ -55,6 +55,10 @@ Jalankan seluruh isi `supabase/migrations/202612210001_lab_reports.sql` lewat SQ
 
 Sebelum SQL ini dijalankan, halaman Lembar Uji LKPI tetap terbuka tetapi penyimpanan menampilkan pesan bahwa lembar uji cloud belum aktif.
 
+## 4c. Data organoleptis eksperimen
+
+Jalankan `supabase/migrations/202612210002_experiment_organoleptic.sql` setelah migrasi v2. Form eksperimen mengirim pengamatan organoleptis (warna, kejernihan, endapan, pemisahan fase, catatan bau, jumlah panelis). Tanpa migrasi ini, eksperimen tanpa data organoleptis tetap tersimpan, sedangkan eksperimen dengan data organoleptis ditolak dengan pesan aktivasi.
+
 ## 5. Deploy dan periksa
 
 Push perubahan kode ke GitHub, lalu deploy ulang Vercel dengan Root Directory frontend. Environment baru berlaku pada build/deployment baru. Buka /api/auth/config: harus menampilkan provider supabase. Buka /baylab-figma.html#login, gunakan kode lkpi dan akun Supabase yang baru dibuat.
@@ -92,6 +96,8 @@ Dari root proyek di PowerShell:
 ```powershell
 .\.venv\Scripts\python.exe scripts/export_research_to_supabase.py
 ```
+
+Jika data pernah diimpor lalu berubah di lokal (misalnya penilaian baru), tambahkan `--update`: salinan cloud dari record impor sebelumnya diganti dengan data lokal; record organisasi atau jenis lain tetap membatalkan transaksi. Perubahan yang dibuat langsung di cloud pada record hasil impor ikut tertimpa.
 
 Default organisasi lkpi dan admin tujuan admin@baylab.local. Gunakan --organization, --owner-email, --db atau --output untuk sumber/tujuan lain. Output dengan nama sama tidak ditimpa. Jalankan seluruh file SQL melalui Supabase SQL Editor setelah setup organisasi dan akun admin aktif selesai.
 

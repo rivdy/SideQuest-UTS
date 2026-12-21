@@ -29,6 +29,21 @@ export async function action(client: SupabaseClient, organization: string, opera
   if (error) databaseError(error);
   return data;
 }
+/** Experiment creation with optional organoleptic observations (migration 202612210002). */
+export async function createExperiment(client: SupabaseClient, organization: string, payload: Record<string, unknown>) {
+  const { data, error } = await client.rpc("baylab_experiment_create", { p_organization: organization, p_payload: payload });
+  if (error?.code === "PGRST202" || error?.code === "42883") {
+    const observed = payload.organoleptic;
+    if (observed !== undefined && observed !== null) {
+      throw new WorkspaceError(503, "Pencatatan organoleptis cloud belum aktif. Administrator perlu menjalankan SQL 202612210002_experiment_organoleptic.sql.");
+    }
+    const legacy = { ...payload };
+    delete legacy.organoleptic;
+    return action(client, organization, "create_experiment", legacy);
+  }
+  if (error) databaseError(error);
+  return data;
+}
 export interface CloudRecord {
   id: string; kind: string; data: Record<string, unknown>; created_at: string;
 }

@@ -41,6 +41,7 @@ FIELDS = {
         "duration_days",
         "homogeneous",
         "aroma_intensity",
+        "organoleptic",
         "notes",
         "data_origin",
         "confirmed_actual",
@@ -76,6 +77,14 @@ FIELDS = {
         "train_rows",
         "unit",
         "warning",
+    },
+    # Lab worksheets (Lembar Uji LKPI); validated by backend/app/workspace/lab_reports.py.
+    "lab_report": {
+        "product", "batch", "document_no", "revision", "effective_date", "test_date",
+        "trial_type", "lkt_no", "protocol", "source", "origin", "analyst", "recorder",
+        "reviewer", "background", "objectives", "batch_size", "criteria_reference",
+        "conclusion", "notes", "materials", "equipment", "procedure", "trial_results",
+        "documents", "schedule", "process", "observations",
     },
 }
 FORBIDDEN = {
@@ -170,7 +179,9 @@ def load_records(db_path: Path, organization: str) -> list[dict]:
     return result
 
 
-def render_sql(records: list[dict], organization: str, owner_email: str) -> str:
+def render_sql(
+    records: list[dict], organization: str, owner_email: str, update: bool = False
+) -> str:
     if (
         not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", owner_email)
         or len(owner_email) > 180
@@ -181,7 +192,12 @@ def render_sql(records: list[dict], organization: str, owner_email: str) -> str:
         "-- BAYLab research export. Run as administrator in Supabase SQL Editor.",
         "-- No accounts, passwords, login sessions, document text or model binaries included.",
         "-- Imports are attributed to the destination admin; original local authors are not migrated.",
-        "-- Re-running identical data is safe. Conflicting existing data aborts the transaction.",
+        (
+            "-- UPDATE MODE: records previously imported from this local workspace are replaced"
+            " by local data. Records of another organization or kind still abort."
+            if update
+            else "-- Re-running identical data is safe. Conflicting existing data aborts the transaction."
+        ),
         "begin;",
         "set local standard_conforming_strings = on;",
         "create temporary table baylab_import_stage (",
@@ -205,6 +221,21 @@ def render_sql(records: list[dict], organization: str, owner_email: str) -> str:
             + str(record["archived"]).lower()
             + ");"
         )
+    conflict = (
+        ""
+        if update
+        else "\n      or r.data is distinct from s.data"
+        "\n      or r.created_at is distinct from s.created_at"
+        " or r.archived is distinct from s.archived"
+    )
+    refresh = (
+        "\n  update public.baylab_records r set data=s.data, archived=s.archived"
+        " from baylab_import_stage s"
+        f"\n    where r.id=s.id and r.organization_slug={org}"
+        " and (r.data is distinct from s.data or r.archived is distinct from s.archived);"
+        if update
+        else ""
+    )
     lines.append(f"""
 do $baylab_import$
 declare actor uuid;
@@ -216,11 +247,10 @@ begin
   if exists (
     select 1 from baylab_import_stage s join public.baylab_records r on r.id=s.id
     where r.organization_slug is distinct from {org}
-      or r.kind is distinct from s.kind or r.data is distinct from s.data
-      or r.created_at is distinct from s.created_at or r.archived is distinct from s.archived
+      or r.kind is distinct from s.kind{conflict}
   ) then
     raise exception 'Konflik record impor: data tujuan berbeda. Tidak ada data yang ditimpa.';
-  end if;
+  end if;{refresh}
   insert into public.baylab_records
     (id, organization_slug, kind, data, created_by, created_at, archived)
   select id, {org}, kind, data, actor, created_at, archived from baylab_import_stage
@@ -245,9 +275,11 @@ commit;
     return "\n".join(lines)
 
 
-def export(db_path: Path, organization: str, owner_email: str, output: Path) -> dict:
+def export(
+    db_path: Path, organization: str, owner_email: str, output: Path, update: bool = False
+) -> dict:
     records = load_records(db_path, organization)
-    sql = render_sql(records, organization, owner_email)
+    sql = render_sql(records, organization, owner_email, update)
     # Never overwrite an existing export or the original database.
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("x", encoding="utf-8", newline="\n") as stream:
@@ -257,6 +289,7 @@ def export(db_path: Path, organization: str, owner_email: str, output: Path) -> 
         "records": len(records),
         "by_kind": dict(Counter(r["kind"] for r in records)),
         "archived": sum(r["archived"] for r in records),
+        "update_mode": update,
         "sql_sha256": hashlib.sha256(sql.encode()).hexdigest(),
         "file": str(output.resolve()),
         "model_binaries_included": False,
@@ -272,11 +305,16 @@ def main() -> None:
     parser.add_argument("--organization", default="lkpi")
     parser.add_argument("--owner-email", default="admin@baylab.local")
     parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--update",
+        action="store_true",
+        help="Replace cloud copies of records previously imported from this workspace.",
+    )
     args = parser.parse_args()
     output = args.output or ROOT / "backend/data/exports" / (
         "research-" + datetime.now(UTC).strftime("%Y%m%d-%H%M%S") + ".sql"
     )
-    report = export(args.db, args.organization, args.owner_email, output)
+    report = export(args.db, args.organization, args.owner_email, output, args.update)
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
 

@@ -113,3 +113,22 @@ def test_bad_org_and_nonfinite_data_aborts(tmp_path):
         db.execute("update workspace_records set data=? where id='form1'", ('{"assessed_at":NaN}',))
     with pytest.raises(ValueError, match="finite"):
         module.load_records(source, "lkpi")
+
+
+def test_update_mode_refreshes_only_same_org_and_kind(tmp_path):
+    records = module.load_records(fixture_db(tmp_path), "lkpi")
+    strict = module.render_sql(records, "lkpi", "admin@example.test")
+    update = module.render_sql(records, "lkpi", "admin@example.test", update=True)
+    assert "update public.baylab_records" not in strict
+    assert "or r.data is distinct from s.data" in strict.split("raise exception 'Konflik")[0]
+    head = update.split("raise exception 'Konflik")[0]
+    assert "r.organization_slug is distinct from 'lkpi'" in head
+    assert "r.kind is distinct from s.kind" in head
+    assert "r.data is distinct from s.data" not in head
+    assert "where r.id=s.id and r.organization_slug='lkpi'" in update
+    assert "UPDATE MODE" in update
+
+
+def test_lab_report_and_organoleptic_fields_are_exportable():
+    assert "organoleptic" in module.FIELDS["experiment"]
+    assert {"observations", "schedule", "origin"} <= module.FIELDS["lab_report"]
