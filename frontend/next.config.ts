@@ -16,7 +16,8 @@ const nextConfig: NextConfig = {
           { source: "/api/auth/config", destination: "/api/cloud-config" },
           { source: "/api/auth/:path*", destination: "http://127.0.0.1:8000/api/auth/:path*" },
           { source: "/api/workspace/:path*", destination: "http://127.0.0.1:8000/api/workspace/:path*" },
-          { source: "/api/supply/:path*", destination: "http://127.0.0.1:8000/api/supply/:path*" }
+          { source: "/api/supply/:path*", destination: "http://127.0.0.1:8000/api/supply/:path*" },
+          { source: "/api/warehouse/:path*", destination: "http://127.0.0.1:8000/api/warehouse/:path*" }
         ])
       ],
       afterFiles: [],

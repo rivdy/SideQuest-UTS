@@ -113,7 +113,9 @@
     const step = steps.indexOf(item.status);
     return `<article class="supply-history-row"><div class="supply-row-title"><span><strong>${safe(item.reference || item.id)}</strong> · ${item.type==='distribution'?'Distribusi':'Pengadaan'}</span>${tag(labels[item.status] || 'Status belum diketahui',item.status==='received'?'green':item.status==='rejected'?'red':item.status==='ordered'?'amber':'blue')}</div>
       <p>${item.items.map(line=>`${safe(line.name)} · ${num(line.quantity)} ${safe(line.unit)}`).join('<br>')}</p><small>Untuk ${safe(item.purpose)} · Butuh ${date(item.needed_by)} · Prioritas ${item.priority === 'high' ? 'Tinggi' : 'Normal'}</small>
-      ${step >= 0 ? `<ol class="supply-steps" aria-label="Tahapan permintaan">${steps.map((key,index)=>`<li class="${index<=step?'done':''}" ${index===step?'aria-current="step"':''}>${labels[key]}</li>`).join('')}</ol>` : ''}</article>`;
+      ${step >= 0 ? `<ol class="supply-steps" aria-label="Tahapan permintaan">${steps.map((key,index)=>`<li class="${index<=step?'done':''}" ${index===step?'aria-current="step"':''}>${labels[key]}</li>`).join('')}</ol>` : ''}
+      ${item.status==='rejected' && item.history?.length ? `<p class="tiny">Alasan dari gudang: ${safe(item.history[item.history.length-1].note)}</p>` : ''}
+      ${item.type==='distribution' && item.status==='shipped' && !illustrative ? `<button type="button" class="primary" data-receive="${safe(item.id)}">Tandai diterima</button>` : ''}</article>`;
   }
 
   function requestView() {
@@ -171,6 +173,21 @@
     finally {if(current===generation){busy=false;draw();if(loaded && notice) document.querySelector('#supply-feedback')?.focus();}}
   }
 
+  async function receive(id) {
+    const current = generation;
+    busy=true; error=notice=''; draw();
+    try {
+      const response = await window.baylabFetch('/api/warehouse/requests/'+encodeURIComponent(id)+'/status',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:'received',note:''})});
+      const value = await response.json().catch(()=>({}));
+      if (!response.ok) throw new Error(typeof value.detail==='string'?value.detail:'Status belum dapat diperbarui.');
+      if (current!==generation) return;
+      writeVersion++;
+      requests=requests.map(item=>item.id===id?{...item,status:value.status,history:value.history}:item);
+      notice='Bahan ditandai sudah diterima.';
+    } catch (e) {if(current===generation) error=e.message;}
+    finally {if(current===generation){busy=false;draw();}}
+  }
+
   function draw() {
     const root = document.querySelector('#supply-root');
     if (!root || !scope) return;
@@ -184,6 +201,7 @@
       if ('refresh' in d) {refresh();return;}
       if (busy) return;
       if ('new' in d) {go('permintaan-bahan');return;}
+      if (d.receive) {void receive(d.receive);return;}
       if (d.detail) {const item=catalog.find(x=>x.id===d.detail);if(item)openDetail(item);return;}
       if (d.request) {
         const item=catalog.find(x=>x.id===d.request);

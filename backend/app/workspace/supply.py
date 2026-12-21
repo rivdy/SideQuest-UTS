@@ -122,12 +122,21 @@ class RequestItem(BaseModel):
     unit: Text
 
 
+class StatusEntry(BaseModel):
+    status: RequestStatus
+    at: str
+    role: str
+    by: str = ""
+    note: str = ""
+
+
 class SupplyRequest(RequestDetails):
     id: str
     type: RequestType
     status: RequestStatus
     items: list[RequestItem]
     created_at: datetime
+    history: list[StatusEntry] = Field(default_factory=list)
 
 
 class RequestList(BaseModel):
