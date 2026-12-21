@@ -132,3 +132,28 @@ def test_update_mode_refreshes_only_same_org_and_kind(tmp_path):
 def test_lab_report_and_organoleptic_fields_are_exportable():
     assert "organoleptic" in module.FIELDS["experiment"]
     assert {"observations", "schedule", "origin"} <= module.FIELDS["lab_report"]
+
+
+def add_record(source, rid, kind, data):
+    with sqlite3.connect(source) as db:
+        db.execute(
+            "insert into workspace_records values (?,?,?,?,?,0)",
+            (rid, "lkpi", kind, json.dumps(data), 1700000001.0),
+        )
+
+
+def test_warehouse_stock_and_profile_exported_demo_skipped(tmp_path):
+    source = fixture_db(tmp_path)
+    add_record(source, "stk1", "supply_stock", {"code": "A-1", "name": "Etanol", "stock": 5})
+    add_record(source, "prof1", "warehouse_profile", {"name": "Gudang Utama"})
+    add_record(source, "demo1", "supply_request_demo", {"purpose": "Data contoh ilustratif"})
+    kinds = [r["kind"] for r in module.load_records(source, "lkpi")]
+    assert kinds.count("supply_stock") == 1 and kinds.count("warehouse_profile") == 1
+    assert "supply_request_demo" not in kinds
+
+
+def test_supply_requests_are_not_reattributed(tmp_path):
+    source = fixture_db(tmp_path)
+    add_record(source, "req1", "supply_request", {"type": "distribution", "status": "submitted"})
+    with pytest.raises(ValueError, match="akun pengaju"):
+        module.load_records(source, "lkpi")

@@ -25,7 +25,8 @@
   let illustrative = false, pending = null, writeVersion = 0;
 
   function setSession(user, provider) {
-    const next = user?.role === 'formulator' && provider === 'local' ? JSON.stringify([user.organization?.slug,user.email]) : '';
+    // Local FastAPI and the Supabase deployment expose the same /api/supply contract.
+    const next = user?.role === 'formulator' ? JSON.stringify([provider,user.organization?.slug,user.email]) : '';
     if (next === scope) return;
     scope = next;
     generation++;

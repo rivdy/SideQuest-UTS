@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { action, capabilities, createExperiment, records, WorkspaceError } from "@/lib/supabase/workspace";
 import { LAB_REPORT_FIELDS, LAB_REPORT_MAX_BYTES, saveLabReport } from "@/lib/supabase/labReports";
+import { catalog, ownRequests, PROFILE_FIELDS, REQUEST_FIELDS, requestQueue, saveRequest, STATUS_FIELDS, STOCK_FIELDS, stockList, supplyAction, WAREHOUSE_ROLES, warehouseProfile } from "@/lib/supabase/supply";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -166,6 +167,24 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
         });
         return response(data.map(row => ({ ...row.data, id: row.id, created: Date.parse(row.created_at) / 1000 })));
       }
+    }
+    if (path.startsWith("supply/")) {
+      if (profile.role !== "formulator") throw new ApiError(403, "Akses ini hanya untuk formulator.");
+      if (path === "supply/catalog" && request.method === "GET") return response(await catalog(client, slug));
+      if (path === "supply/requests" && request.method === "GET") return response(await ownRequests(client, slug, user.id));
+      if (path === "supply/requests" && request.method === "POST") return response(await saveRequest(client, slug, await readBody(request, REQUEST_FIELDS)), 201);
+    }
+    if (path.startsWith("warehouse/")) {
+      const statusMatch = path.match(/^warehouse\/requests\/([a-f0-9-]{36})\/status$/i);
+      const stockMatch = path.match(/^warehouse\/stock(?:\/([a-f0-9-]{36}))?$/i);
+      if (path === "warehouse/profile" && request.method === "GET") return response(await warehouseProfile(client, slug));
+      if (statusMatch && request.method === "POST") return response(await supplyAction(client, slug, "set_status", await readBody(request, STATUS_FIELDS), statusMatch[1]));
+      if (!WAREHOUSE_ROLES.includes(profile.role)) throw new ApiError(403, "Akses ini hanya untuk petugas gudang atau admin.");
+      if (path === "warehouse/profile" && request.method === "PUT") return response(await supplyAction(client, slug, "save_profile", await readBody(request, PROFILE_FIELDS)));
+      if (path === "warehouse/requests" && request.method === "GET") return response(await requestQueue(client, slug));
+      if (stockMatch && !stockMatch[1] && request.method === "GET") return response(await stockList(client, slug));
+      if (stockMatch && !stockMatch[1] && request.method === "POST") return response(await supplyAction(client, slug, "save_stock", await readBody(request, STOCK_FIELDS)), 201);
+      if (stockMatch?.[1] && request.method === "PUT") return response(await supplyAction(client, slug, "save_stock", await readBody(request, STOCK_FIELDS), stockMatch[1]));
     }
     if (path.startsWith("rag/") || path.startsWith("chemistry/")) throw new ApiError(503, "Layanan RAG/RDKit masih tersedia pada aplikasi lokal; belum dihubungkan ke deployment Supabase.");
     if (path.startsWith("workspace/") || path === "auth/users") throw new ApiError(503, "Operasi ini belum tersedia di cloud. Pelatihan model tetap lokal; pengelolaan anggota dilakukan oleh administrator Supabase.");

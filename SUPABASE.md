@@ -59,6 +59,23 @@ Sebelum SQL ini dijalankan, halaman Lembar Uji LKPI tetap terbuka tetapi penyimp
 
 Jalankan `supabase/migrations/202612210002_experiment_organoleptic.sql` setelah migrasi v2. Form eksperimen mengirim pengamatan organoleptis (warna, kejernihan, endapan, pemisahan fase, catatan bau, jumlah panelis). Tanpa migrasi ini, eksperimen tanpa data organoleptis tetap tersimpan, sedangkan eksperimen dengan data organoleptis ditolak dengan pesan aktivasi.
 
+## 4d. Supply chain dan peran Gudang
+
+Jalankan `supabase/migrations/202612210003_supply_warehouse.sql` setelah migrasi 4b. Migrasi ini menambah peran `warehouse` (Gudang) dan jenis record `supply_stock`, `supply_request`, `warehouse_profile`. Semua penulisan lewat satu RPC `baylab_supply_action` yang memeriksa keanggotaan dan peran di PostgreSQL:
+
+- Gudang/admin: profil gudang, kelola stok dan batch, memproses antrean (setujui, siapkan, kirim, pesan, terima, tolak dengan alasan).
+- Formulator: melihat katalog, mengajukan distribusi/pengadaan, dan menandai distribusi miliknya diterima.
+- Status mengikuti alur tetap. Pengiriman distribusi mengurangi stok; penerimaan pengadaan menambah stok bahan terdaftar. Stok tidak cukup membatalkan seluruh perubahan. Setiap langkah tercatat di riwayat permintaan dan audit.
+
+Akun Gudang dibuat seperti akun lain (Authentication > Add user), lalu didaftarkan sebagai anggota dengan peran `warehouse`:
+
+```sql
+insert into public.baylab_memberships (organization_slug, user_id, display_name, role, active)
+values ('lkpi', 'UID_AKUN_GUDANG', 'Petugas Gudang', 'warehouse', true);
+```
+
+Ekspor riset lokal ikut membawa stok dan profil gudang. Permintaan bahan lokal tidak diekspor karena terikat pada akun pengaju; selesaikan atau ajukan ulang di cloud.
+
 ## 5. Deploy dan periksa
 
 Push perubahan kode ke GitHub, lalu deploy ulang Vercel dengan Root Directory frontend. Environment baru berlaku pada build/deployment baru. Buka /api/auth/config: harus menampilkan provider supabase. Buka /baylab-figma.html#login, gunakan kode lkpi dan akun Supabase yang baru dibuat.
@@ -67,7 +84,7 @@ Email/kata sandi yang salah ditolak Supabase. User terautentikasi tanpa keanggot
 
 ## Batas tahap koneksi
 
-- Cloud mendukung akun, profil, pembacaan record, formulasi, penilaian, eksperimen, arsip dan ranking. Pembuatan anggota dari aplikasi belum diaktifkan.
+- Cloud mendukung akun, profil, pembacaan record, formulasi, penilaian, eksperimen, arsip, ranking, lembar uji LKPI, supply chain dan Gudang. Pembuatan anggota dari aplikasi belum diaktifkan.
 - Write privilege tabel dicabut dari anon/authenticated. RLS dan UI tidak menerima peran dari metadata yang dapat diedit pengguna.
 - Skrip ekspor riset menyediakan migrasi record lokal; API mutasi dan audit cloud tersedia setelah migrasi v2. Data dan berkas lokal tidak diunggah otomatis.
 - RAG, RDKit, pelatihan dan berkas dokumen/model tetap lokal. Metrik model yang diimpor tetap dapat dibaca di cloud; tidak ada pelatihan model otomatis di Supabase.

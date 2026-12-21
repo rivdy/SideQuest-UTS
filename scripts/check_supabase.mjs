@@ -20,6 +20,7 @@ await database.exec(readFileSync('supabase/migrations/202611040001_organization_
 await database.exec(readFileSync('supabase/migrations/202611040002_cloud_workspace.sql','utf8'));
 await database.exec(readFileSync('supabase/migrations/202612210001_lab_reports.sql','utf8'));
 await database.exec(readFileSync('supabase/migrations/202612210002_experiment_organoleptic.sql','utf8'));
+await database.exec(readFileSync('supabase/migrations/202612210003_supply_warehouse.sql','utf8'));
 await database.query('insert into auth.users values($1,$2,now())',[uid,user.email]);
 await database.query("insert into public.baylab_memberships values('lkpi',$1,'QA Admin','admin',true)",[uid]);
 async function asUser(callback){
@@ -53,15 +54,16 @@ const mock=createServer(async(req,res)=>{
    else if(url.pathname.endsWith('/baylab_workspace_action'))result=await asUser(tx=>tx.query('select public.baylab_workspace_action($1,$2,$3::jsonb,$4::uuid) value',[args.p_organization,args.p_action,JSON.stringify(args.p_payload),args.p_record_id]));
    else if(url.pathname.endsWith('/baylab_experiment_create'))result=await asUser(tx=>tx.query('select public.baylab_experiment_create($1,$2::jsonb) value',[args.p_organization,JSON.stringify(args.p_payload)]));
    else if(url.pathname.endsWith('/baylab_lab_report_save'))result=await asUser(tx=>tx.query('select public.baylab_lab_report_save($1,$2::jsonb,$3::uuid) value',[args.p_organization,JSON.stringify(args.p_payload),args.p_record_id]));
+   else if(url.pathname.endsWith('/baylab_supply_action'))result=await asUser(tx=>tx.query('select public.baylab_supply_action($1,$2,$3::jsonb,$4::uuid) value',[args.p_organization,args.p_action,JSON.stringify(args.p_payload),args.p_record_id]));
    else return json({code:'PGRST202',message:'Unknown function'},404);
    return json(result.rows[0].value);
   }catch(error){return json({code:error.code,message:error.message},400);}
  }
  if(url.pathname==='/rest/v1/baylab_records'){
   try{
-   const org=url.searchParams.get('organization_slug')?.replace(/^eq\./,'');const kind=url.searchParams.get('kind')?.replace(/^eq\./,'')||null;
+   const org=url.searchParams.get('organization_slug')?.replace(/^eq\./,'');const kind=url.searchParams.get('kind')?.replace(/^eq\./,'')||null;const owner=url.searchParams.get('created_by')?.replace(/^eq\./,'')||null;
    const offset=Number(url.searchParams.get('offset')||0),limit=Number(url.searchParams.get('limit')||1000);
-   const rows=await asUser(tx=>tx.query('select id,kind,data,created_at from public.baylab_records where organization_slug=$1 and not archived and ($2::text is null or kind=$2) order by created_at desc,id limit $3 offset $4',[org,kind,limit,offset]));
+   const rows=await asUser(tx=>tx.query('select id,kind,data,created_at,created_by from public.baylab_records where organization_slug=$1 and not archived and ($2::text is null or kind=$2) and ($5::uuid is null or created_by=$5) order by created_at desc,id limit $3 offset $4',[org,kind,limit,offset,owner]));
    return json(rows.rows);
   }catch(error){return json({code:error.code,message:error.message},400);}
  }
@@ -123,6 +125,26 @@ try{
  r=await request('workspace/lab-reports',{...sheet,approved:true},headers);check('lab worksheet extra field rejected',()=>assert.equal(r.status,422));
  r=await request('workspace/lab-reports',{...sheet,observations:[{condition:'25 C',parameter:'pH',assessment:'Memenuhi'}]},headers);check('lab worksheet unsupported assessment rejected',()=>assert.equal(r.status,422));
  role='viewer';r=await request('workspace/lab-reports',sheet,headers);check('viewer cannot save lab worksheet',()=>assert.equal(r.status,403));role='admin';
+ role='warehouse';r=await request('warehouse/profile',{name:'Gudang HTTP'},headers,'PUT');check('warehouse saves profile over HTTP',()=>assert.equal(r.status,200));
+ r=await request('warehouse/stock',{code:'HTTP-1',name:'Bahan HTTP',category:'Bahan baku',location:'Rak 1',unit:'kg',stock:10,minimum:2,batches:[]},headers);const stockRow=await r.json();check('warehouse creates stock (201)',()=>{assert.equal(r.status,201);assert.equal(stockRow.cas,'');});
+ r=await request('warehouse/stock',{code:'http-1',name:'Dup',category:'Bahan baku',location:'Rak 1',unit:'kg',stock:1,minimum:0},headers);check('duplicate stock code maps to 409',()=>assert.equal(r.status,409));
+ r=await request('warehouse/stock',{code:'HTTP-2',name:'X',category:'B',location:'R',unit:'kg',stock:1,minimum:0,price:5},headers);check('stock extra field rejected',()=>assert.equal(r.status,422));
+ r=await request('supply/catalog');check('warehouse cannot use formulator catalog',()=>assert.equal(r.status,403));
+ role='formulator';r=await request('supply/catalog');const cat=await r.json();check('formulator catalog lists cloud stock',()=>{assert.equal(r.status,200);assert.equal(cat.illustrative,false);assert.equal(cat.items[0].id,stockRow.id);});
+ r=await request('warehouse/stock');check('formulator cannot manage stock',()=>assert.equal(r.status,403));
+ r=await request('warehouse/profile');const prof=await r.json();check('any member reads warehouse profile',()=>{assert.equal(r.status,200);assert.equal(prof.name,'Gudang HTTP');});
+ const supplyAsk={type:'distribution',items:[{material_id:stockRow.id,quantity:4}],purpose:'Uji HTTP',needed_by:'2026-12-30',priority:'normal',destination:'Lab'};
+ r=await request('supply/requests',{...supplyAsk,items:[{material_id:stockRow.id,quantity:40}]},headers);check('over-stock request maps to 409',()=>assert.equal(r.status,409));
+ r=await request('supply/requests',supplyAsk,headers);const asked=await r.json();check('formulator submits request (201)',()=>{assert.equal(r.status,201);assert.equal(asked.status,'submitted');assert.deepEqual(asked.history,[]);});
+ r=await request('supply/requests');const mine=await r.json();check('formulator lists own requests',()=>{assert.equal(mine.items.length,1);assert.equal(mine.items[0].requester,'QA Admin');});
+ r=await request('warehouse/requests/'+asked.id+'/status',{status:'approved'},headers);check('formulator cannot approve',()=>assert.equal(r.status,403));
+ role='warehouse';r=await request('warehouse/requests');const q=await r.json();check('warehouse queue shows organization request',()=>{assert.equal(r.status,200);assert.equal(q[0].id,asked.id);});
+ r=await request('warehouse/requests/'+asked.id+'/status',{status:'shipped'},headers);check('skipped workflow step maps to 409',()=>assert.equal(r.status,409));
+ r=await request('warehouse/requests/'+asked.id+'/status',{status:'rejected'},headers);check('rejection without reason rejected',()=>assert.equal(r.status,422));
+ for(const step of ['approved','prepared','shipped'])r=await request('warehouse/requests/'+asked.id+'/status',{status:step},headers);
+ r=await request('warehouse/stock');const after=await r.json();check('shipping lowers stock',()=>assert.equal(after[0].stock,6));
+ role='formulator';r=await request('warehouse/requests/'+asked.id+'/status',{status:'received'},headers);const got=await r.json();check('formulator confirms receipt',()=>{assert.equal(r.status,200);assert.equal(got.history.length,4);});
+ role='viewer';r=await request('warehouse/profile',{name:'Viewer'},headers,'PUT');check('viewer cannot edit warehouse profile',()=>assert.equal(r.status,403));role='admin';
  r=await request('rag/status');check('local-only AI explicitly unavailable',()=>assert.equal(r.status,503));
  role='viewer';r=await request('auth/users');check('current membership role rechecked',()=>assert.equal(r.status,403));role='admin';
  revoked=true;r=await request('workspace/overview');check('revoked identity denied',()=>assert.equal(r.status,401));revoked=false;

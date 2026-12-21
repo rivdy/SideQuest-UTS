@@ -86,7 +86,16 @@ FIELDS = {
         "conclusion", "notes", "materials", "equipment", "procedure", "trial_results",
         "documents", "schedule", "process", "observations",
     },
+    # Warehouse records (migration 202612210003); validated by backend/app/workspace/warehouse.py.
+    "supply_stock": {
+        "code", "name", "cas", "category", "location", "unit", "stock", "minimum", "batches",
+    },
+    "warehouse_profile": {
+        "name", "address", "person_in_charge", "contact", "operating_hours", "storage_notes",
+    },
 }
+# Illustrative supply examples are never exported as real records.
+SKIPPED_KINDS = {"supply_request_demo"}
 FORBIDDEN = {
     "password",
     "password_hash",
@@ -149,6 +158,13 @@ def load_records(db_path: Path, organization: str) -> list[dict]:
     formulas = {r["id"] for r in rows if r["kind"] == "formulation"}
     for row in rows:
         kind = row["kind"]
+        if kind in SKIPPED_KINDS:
+            continue
+        if kind == "supply_request":
+            raise ValueError(
+                "Permintaan bahan terikat pada akun pengaju dan tidak diekspor; "
+                "selesaikan atau ajukan ulang di workspace cloud. Ekspor dibatalkan."
+            )
         if kind not in FIELDS:
             raise ValueError("Jenis record belum didukung; ekspor dibatalkan: " + kind)
         data = json.loads(row["data"])
