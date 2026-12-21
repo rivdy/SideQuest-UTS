@@ -13,6 +13,7 @@ from app.formulation.api import router as formulation_router
 from app.rag.api import router as rag_router
 from app.workspace import auth
 from app.workspace.api import router as workspace_router
+from app.workspace.lab_reports import router as lab_reports_router
 from app.workspace.ml import router as model_router
 from app.workspace.supply import router as supply_router
 
@@ -21,6 +22,7 @@ for router in (
     auth.router,
     workspace_router,
     supply_router,
+    lab_reports_router,
     model_router,
     rag_router,
     chemistry_router,
