@@ -53,7 +53,7 @@
   };
   const KEYS = [...FIELDS.map(f => f[0]), ...TEXTS, ...Object.keys(LISTS), 'process'];
 
-  let scope = '', user = null, provider = '', org = '', generation = 0, reports = [], draft = null;
+  let scope = '', user = null, org = '', generation = 0, reports = [], draft = null;
   let selected = '', busy = false, error = '', dirty = false, layout = 'lkt';
   const opened = new Set(['ident', 'observations']);
 
@@ -315,7 +315,6 @@
 
   function draw() {
     if (!root()) return;
-    if (provider !== 'local') { root().innerHTML = '<section class="card">Lembar uji ini tersedia pada workspace lokal. <a href="#laporan">Kembali ke laporan</a></section>'; return; }
     root().innerHTML = `<div class="no-print"><div class="row between mb"><div><h1>Lembar Uji LKPI</h1><p>Lembar Kerja Trial dan Laporan Uji Stabilitas · hasil hari 0, 7, 14 · cetak A4</p></div><a href="#laporan">Laporan analisis</a></div>`
       + `<section class="card mb"><label class="field">Laporan tersimpan<select id="lkpi-select" ${busy ? 'disabled' : ''}><option value="">Pilih laporan</option>${reports.map(r => `<option value="${h(r.id)}" ${r.id === selected ? 'selected' : ''}>${h(r.product)} · ${h(r.batch)}</option>`).join('')}</select></label>`
       + `${writer() ? '<button id="lkpi-new" type="button">Buat lembar baru</button>' : ''}<p id="lkpi-status" role="status">${busy ? 'Memproses…' : h(error)}</p></section>`
@@ -382,11 +381,10 @@
     session(next, p) {
       const key = JSON.stringify([next?.organization?.slug, next?.email, p]);
       if (key !== scope) { scope = key; generation++; reports = []; draft = null; selected = ''; dirty = false; busy = false; error = ''; }
-      user = next; provider = p; org = next?.organization?.name || '';
+      user = next; org = next?.organization?.name || '';
     },
     async mount() {
       draw();
-      if (provider !== 'local') return;
       const token = generation;
       try { const list = await api(); if (token !== generation) return; reports = list; draw(); } catch (e) { if (token === generation) { error = e.message; draw(); } }
     },

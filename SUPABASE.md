@@ -44,6 +44,17 @@ Frontend memeriksa `/api/workspace/capabilities` setelah login. Tanpa migrasi v2
 
 Hash komposisi kandidat baru menggunakan normalisasi PostgreSQL; hash kandidat yang diimpor dipertahankan. Sebelum penggabungan data lokal/cloud untuk pelatihan model mendatang, format fingerprint perlu diseragamkan agar kelompok formulasi ekuivalen tidak terpisah.
 
+## 4b. Aktifkan Lembar Uji LKPI di cloud
+
+Jalankan seluruh isi `supabase/migrations/202612210001_lab_reports.sql` lewat SQL Editor, setelah migrasi v2. Migrasi ini menambah jenis record `lab_report` dan fungsi `baylab_lab_report_save`, serta mempertahankan record yang sudah ada. Migrasi aman dijalankan ulang.
+
+- Admin/formulator membuat dan memperbarui lembar uji; viewer hanya membaca dan mencetak.
+- Validasi isian sama dengan backend lokal: field tak dikenal ditolak, penilaian wajib punya kriteria dan hasil, hari uji tidak boleh ganda.
+- Setiap simpan tercatat di `baylab_audit_events` (`create_lab_report` / `update_lab_report`).
+- Lembar uji bukan data pelatihan model.
+
+Sebelum SQL ini dijalankan, halaman Lembar Uji LKPI tetap terbuka tetapi penyimpanan menampilkan pesan bahwa lembar uji cloud belum aktif.
+
 ## 5. Deploy dan periksa
 
 Push perubahan kode ke GitHub, lalu deploy ulang Vercel dengan Root Directory frontend. Environment baru berlaku pada build/deployment baru. Buka /api/auth/config: harus menampilkan provider supabase. Buka /baylab-figma.html#login, gunakan kode lkpi dan akun Supabase yang baru dibuat.

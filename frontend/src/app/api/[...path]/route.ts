@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { action, capabilities, records, WorkspaceError } from "@/lib/supabase/workspace";
+import { LAB_REPORT_FIELDS, LAB_REPORT_MAX_BYTES, saveLabReport } from "@/lib/supabase/labReports";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,16 +22,16 @@ function stringField(body: Record<string, unknown>, key: string, min: number, ma
   if (typeof value !== "string" || value.length < min || value.length > max) throw new ApiError(422, "Isian " + key + " tidak valid.");
   return value;
 }
-async function readBody(request: NextRequest, allowed: string[]) {
+async function readBody(request: NextRequest, allowed: string[], limit = 32768) {
   const length = Number(request.headers.get("content-length"));
-  if (length > 32768) throw new ApiError(413, "Permintaan terlalu besar.");
+  if (length > limit) throw new ApiError(413, "Permintaan terlalu besar.");
   const reader = request.body?.getReader();
   if (!reader) throw new ApiError(422, "Isian diperlukan.");
   let size = 0; const chunks: Uint8Array[] = [];
   while (true) {
     const { value, done } = await reader.read(); if (done) break;
     size += value.length;
-    if (size > 32768) { await reader.cancel(); throw new ApiError(413, "Permintaan terlalu besar."); }
+    if (size > limit) { await reader.cancel(); throw new ApiError(413, "Permintaan terlalu besar."); }
     chunks.push(value);
   }
   let body;
@@ -140,13 +141,19 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
       const body = await readBody(request, ["comparison_protocol","oxidation","solubility","compatibility","temperature","aroma"]);
       return response(await action(client, slug, "assess_formulation", body, assessmentMatch[1]));
     }
+    const labMatch = path.match(/^workspace\/lab-reports(?:\/([a-f0-9-]{36}))?$/i);
+    if (labMatch && ((request.method === "POST" && !labMatch[1]) || (request.method === "PUT" && labMatch[1]))) {
+      if (!["admin","formulator"].includes(profile.role)) throw new ApiError(403, "Akun pembaca tidak dapat mengubah data.");
+      const body = await readBody(request, LAB_REPORT_FIELDS, LAB_REPORT_MAX_BYTES);
+      return response(await saveLabReport(client, slug, body, labMatch[1] || null), labMatch[1] ? 200 : 201);
+    }
     if (request.method === "DELETE" && archiveMatch) {
       if (!["admin","formulator"].includes(profile.role)) throw new ApiError(403, "Akun pembaca tidak dapat mengubah data.");
       return response(await action(client, slug, "archive_experiment", {}, archiveMatch[1]));
     }
     if (path.startsWith("workspace/") && request.method === "GET") {
       if (path === "workspace/model/status") return response({ can_train: false, eligible_rows: 0, groups: 0, message: "Pelatihan model belum terhubung pada deployment Supabase. Gunakan aplikasi lokal." });
-      const kinds: Record<string, string> = { "workspace/formulations": "formulation", "workspace/experiments": "experiment", "workspace/model/runs": "model_run" };
+      const kinds: Record<string, string> = { "workspace/formulations": "formulation", "workspace/experiments": "experiment", "workspace/model/runs": "model_run", "workspace/lab-reports": "lab_report" };
       if (path === "workspace/overview" || kinds[path]) {
         const data = await records(client, slug, kinds[path]);
         if (path === "workspace/overview") return response({

@@ -18,6 +18,7 @@ create function auth.uid() returns uuid language sql stable as $$ select nullif(
 grant usage on schema auth to authenticated;`);
 await database.exec(readFileSync('supabase/migrations/202611040001_organization_auth.sql','utf8'));
 await database.exec(readFileSync('supabase/migrations/202611040002_cloud_workspace.sql','utf8'));
+await database.exec(readFileSync('supabase/migrations/202612210001_lab_reports.sql','utf8'));
 await database.query('insert into auth.users values($1,$2,now())',[uid,user.email]);
 await database.query("insert into public.baylab_memberships values('lkpi',$1,'QA Admin','admin',true)",[uid]);
 async function asUser(callback){
@@ -49,6 +50,7 @@ const mock=createServer(async(req,res)=>{
    const args=JSON.parse(body||'{}');let result;
    if(url.pathname.endsWith('/baylab_workspace_capabilities'))result=await asUser(tx=>tx.query('select public.baylab_workspace_capabilities($1) value',[args.p_organization]));
    else if(url.pathname.endsWith('/baylab_workspace_action'))result=await asUser(tx=>tx.query('select public.baylab_workspace_action($1,$2,$3::jsonb,$4::uuid) value',[args.p_organization,args.p_action,JSON.stringify(args.p_payload),args.p_record_id]));
+   else if(url.pathname.endsWith('/baylab_lab_report_save'))result=await asUser(tx=>tx.query('select public.baylab_lab_report_save($1,$2::jsonb,$3::uuid) value',[args.p_organization,JSON.stringify(args.p_payload),args.p_record_id]));
    else return json({code:'PGRST202',message:'Unknown function'},404);
    return json(result.rows[0].value);
   }catch(error){return json({code:error.code,message:error.message},400);}
@@ -111,6 +113,13 @@ try{
  r=await request('workspace/experiments/'+trial.id,undefined,headers,'DELETE');check('archive DELETE succeeds',()=>assert.equal(r.status,200));
  r=await request('workspace/experiments');const trials=await r.json();check('archived experiment excluded from list',()=>assert.equal(trials.length,0));
  role='viewer';r=await request('workspace/formulations',formulation,headers);check('viewer mutation blocked at HTTP layer',()=>assert.equal(r.status,403));role='admin';
+ const sheet={product:'HTTP product',batch:'H-1',protocol:'QA stress',source:'Synthetic fixture',origin:'Data contoh ilustratif',analyst:'QA analyst',observations:[{condition:'25 C',parameter:'pH',day0:'4,4 / 4,4 / 4,4'}]};
+ r=await request('workspace/lab-reports',sheet,headers);const labSaved=await r.json();check('lab worksheet POST saves through RPC',()=>{assert.equal(r.status,201);assert.equal(labSaved.observations[0].assessment,'Belum dinilai');});
+ r=await request('workspace/lab-reports/'+labSaved.id,{...sheet,conclusion:'Updated'},headers,'PUT');check('lab worksheet PUT updates record',()=>assert.equal(r.status,200));
+ r=await request('workspace/lab-reports');const sheets=await r.json();check('lab worksheet list returns saved sheet only',()=>{assert.equal(sheets.length,1);assert.equal(sheets[0].conclusion,'Updated');});
+ r=await request('workspace/lab-reports',{...sheet,approved:true},headers);check('lab worksheet extra field rejected',()=>assert.equal(r.status,422));
+ r=await request('workspace/lab-reports',{...sheet,observations:[{condition:'25 C',parameter:'pH',assessment:'Memenuhi'}]},headers);check('lab worksheet unsupported assessment rejected',()=>assert.equal(r.status,422));
+ role='viewer';r=await request('workspace/lab-reports',sheet,headers);check('viewer cannot save lab worksheet',()=>assert.equal(r.status,403));role='admin';
  r=await request('rag/status');check('local-only AI explicitly unavailable',()=>assert.equal(r.status,503));
  role='viewer';r=await request('auth/users');check('current membership role rechecked',()=>assert.equal(r.status,403));role='admin';
  revoked=true;r=await request('workspace/overview');check('revoked identity denied',()=>assert.equal(r.status,401));revoked=false;
